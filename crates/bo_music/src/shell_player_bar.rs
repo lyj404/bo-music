@@ -172,17 +172,19 @@ impl MusicApp {
                             .text_color(rgb(0x788196))
                             .child(clock(position / 1000)),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(ui::slider(progress, rgb, move |fraction, cx| {
-                                if duration > 0 {
-                                    let _ = entity.update(cx, |this, _| {
-                                        this.seek_lyric(stamp, fraction * duration as f64 / 1000.)
-                                    });
-                                }
-                            })),
-                    )
+                    .child(div().flex_1().child(ui::slider(
+                        "playback-progress",
+                        progress,
+                        false,
+                        rgb,
+                        move |fraction, cx| {
+                            if duration > 0 {
+                                let _ = entity.update(cx, |this, _| {
+                                    this.seek_lyric(stamp, fraction * duration as f64 / 1000.)
+                                });
+                            }
+                        },
+                    )))
                     .child(
                         div()
                             .w(px(30.))
@@ -214,7 +216,9 @@ impl MusicApp {
                         div()
                             .w(px(if compact { 45. } else { 65. }))
                             .child(ui::slider(
+                                "playback-volume",
                                 f64::from(volume) / 100.,
+                                true,
                                 rgb,
                                 move |fraction, cx| {
                                     let _ = volume_entity.update(cx, |this, _| {

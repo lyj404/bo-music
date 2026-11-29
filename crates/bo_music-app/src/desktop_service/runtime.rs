@@ -178,6 +178,7 @@ impl Service {
                 let mut history_results = Vec::new();
                 let mut history_revision = u64::MAX;
                 let mut account_list_generation = 0_u64;
+                let mut account_nickname_generation = 0_u64;
                 macro_rules! cancel_account_requests {
                     () => {{
                         account_list_generation = account_list_generation.wrapping_add(1);
@@ -479,7 +480,8 @@ impl Service {
                                     player, query_generation, query_text, search_results, search_loading,
                                     search_task, lyrics_key, lyrics_generation, lyrics_task, browser,
                                     qr_task, qr_generation, qr_interval, qr_lifetime,
-                                    account_list_generation, cancel_account_requests, cancel_qr, secrets,
+                                    account_list_generation, account_nickname_generation,
+                                    cancel_account_requests, cancel_qr, secrets,
                                     account, auth_busy, sms_busy, last_sms,
                                 ]
                                 search_and_comments_arms [

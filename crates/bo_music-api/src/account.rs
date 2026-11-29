@@ -260,6 +260,37 @@ struct UserPubDto {
 #[serde(default, rename_all = "camelCase")]
 struct UserInfoDto {
     create_time: Option<String>,
+    #[serde(alias = "nickName")]
+    nickname: Option<String>,
+}
+
+pub async fn nickname_at_revision(
+    transport: &Transport,
+    revision: u64,
+) -> Result<Option<String>, AccountError> {
+    let session = signed_in(transport)?;
+    if session.revision != revision {
+        return Err(TransportError::SessionChanged.into());
+    }
+    Ok(user_pub_for(transport, &session)
+        .await?
+        .and_then(|data| data.user_info)
+        .and_then(|user| user.nickname)
+        .filter(|name| !name.trim().is_empty()))
+}
+
+async fn user_pub_for(
+    transport: &Transport,
+    session: &SessionSnapshot,
+) -> Result<Option<UserPubDto>, AccountError> {
+    let uid = numeric_uid(session)?;
+    fetch(
+        transport,
+        session,
+        format!("ucenter/users/pub/{uid}"),
+        vec![],
+    )
+    .await
 }
 
 pub async fn vip_info(transport: &Transport) -> Result<Option<AccountVipInfo>, AccountError> {
@@ -271,15 +302,7 @@ async fn vip_info_for(
     transport: &Transport,
     session: &SessionSnapshot,
 ) -> Result<Option<AccountVipInfo>, AccountError> {
-    let uid = numeric_uid(session)?;
-    Ok(fetch::<UserPubDto>(
-        transport,
-        session,
-        format!("ucenter/users/pub/{uid}"),
-        vec![],
-    )
-    .await?
-    .map(|data| {
+    Ok(user_pub_for(transport, session).await?.map(|data| {
         let pay = data.pay_info.unwrap_or_default();
         AccountVipInfo {
             badge: pay.badge(),

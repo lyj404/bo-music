@@ -200,15 +200,17 @@ impl MusicApp {
                     .map(|(index, entry)| {
                         let uid = entry.uid.clone();
                         let switch_uid = uid.clone();
-                        let current = self
+                        let active = self
                             .auth
                             .account
                             .as_ref()
-                            .is_some_and(|account| account.uid == uid);
-                        let name = entry
-                            .nickname
-                            .clone()
+                            .filter(|account| account.uid == uid);
+                        let current = active.is_some();
+                        let name = active
+                            .and_then(|account| account.nickname.as_ref())
+                            .or(entry.nickname.as_ref())
                             .filter(|value| !value.is_empty())
+                            .cloned()
                             .unwrap_or_else(|| format!("账号 {uid}"));
                         let can_switch = !self.auth.busy && !entry.stale && !current;
                         let confirm_forget = self.forget_pending.as_deref() == Some(uid.as_str());

@@ -9,6 +9,7 @@ macro_rules! accounts_arms {
         $lyrics_key:ident, $lyrics_generation:ident, $lyrics_task:ident,
         $browser:ident, $qr_task:ident, $qr_generation:ident,
         $qr_interval:ident, $qr_lifetime:ident, $account_list_generation:ident,
+        $account_nickname_generation:ident,
         $cancel_account_requests:ident, $cancel_qr:ident, $secrets:ident,
         $account:ident, $auth_busy:ident, $sms_busy:ident,
         $last_sms:ident $(,)?
@@ -330,6 +331,37 @@ macro_rules! accounts_arms {
                 }
             }
             Command::AccountsDone(..) => {}
+            Command::RefreshAccountNickname => {
+                let session = $transport.session().snapshot();
+                if $auth_busy || !$account.as_ref().is_some_and(|account| account.uid == session.uid) {
+                    continue;
+                }
+                $account_nickname_generation = $account_nickname_generation.wrapping_add(1);
+                let generation = $account_nickname_generation;
+                let revision = session.revision;
+                let $transport = Arc::clone(&$transport);
+                let $sender = $sender.clone();
+                tokio::spawn(async move {
+                    let nickname = bo_music_api::account::nickname_at_revision(&$transport, revision)
+                        .await
+                        .ok()
+                        .flatten();
+                    let _ = $sender.send(Command::AccountNicknameDone(generation, revision, nickname));
+                });
+            }
+            Command::AccountNicknameDone(generation, revision, Some(nickname))
+                if !$auth_busy
+                    && generation == $account_nickname_generation
+                    && revision == $transport.session().snapshot().revision =>
+            {
+                if let Some(account) = $account.as_mut()
+                    && account.nickname.as_deref() != Some(nickname.as_str())
+                {
+                    account.nickname = Some(nickname.clone());
+                    let _ = $events.send(Event::AccountNickname(nickname));
+                }
+            }
+            Command::AccountNicknameDone(..) => {}
             #[cfg(windows)]
             Command::LegacyCredentialNotice => {
                 let _ = $events.send(Event::Status(

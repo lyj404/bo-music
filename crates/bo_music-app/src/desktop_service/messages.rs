@@ -95,6 +95,8 @@ pub enum Command {
     RetryAccountCleanup,
     RefreshAccounts,
     AccountsDone(u64, Result<AccountList, ()>),
+    RefreshAccountNickname,
+    AccountNicknameDone(u64, u64, Option<String>),
     AuthDone(AuthOperation, Result<Option<Account>, AuthError>),
     #[cfg(windows)]
     LegacyCredentialNotice,
@@ -306,6 +308,7 @@ pub enum Event {
     Artwork(String, Result<ArtworkThumbnail, ()>),
     Qr(QrView),
     Auth(AuthView),
+    AccountNickname(String),
     Accounts(AccountList),
     Status(String),
     Search(SearchView),

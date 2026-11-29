@@ -180,6 +180,9 @@ impl MusicApp {
                     this.code_input.update(cx, |input, cx| input.clear(cx));
                 }
                 this.auth = auth;
+                if (changed || was_busy) && !this.auth.busy && this.auth.account.is_some() {
+                    let _ = this.service.commands.send(Command::RefreshAccountNickname);
+                }
                 if changed || this.auth.busy {
                     this.comment_panel.image.clear(cx);
                     this.account_overview_generation =
@@ -250,6 +253,11 @@ impl MusicApp {
                 if (changed || was_busy) && !this.auth.busy && this.navigation.page == Page::Library
                 {
                     let _ = this.service.commands.send(Command::LoadLibrary);
+                }
+            }
+            Event::AccountNickname(nickname) => {
+                if let Some(account) = this.auth.account.as_mut() {
+                    account.nickname = Some(nickname);
                 }
             }
             Event::Accounts(accounts) => {

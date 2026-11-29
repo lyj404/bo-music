@@ -1,6 +1,6 @@
 //! Shared visual primitives for the Fluent desktop interface.
 use gpui::{App, Div, Rgba, Stateful, Svg, div, prelude::*, px};
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 pub struct Assets;
 impl gpui::AssetSource for Assets {
@@ -208,10 +208,13 @@ pub fn section_label(label: &'static str, cx: &App) -> Div {
 
 /// Pointer hit area stays larger than the visible track.
 pub fn slider(
+    id: &'static str,
     fraction: f64,
+    show_thumb: bool,
     rgb: impl Fn(u32) -> Rgba + Copy,
     adjust: impl Fn(f64, &mut App) + 'static,
 ) -> Div {
+    let fraction = gpui::relative(fraction.clamp(0., 1.) as f32);
     div()
         .relative()
         .w_full()
@@ -225,48 +228,70 @@ pub fn slider(
                 .h(px(4.))
                 .rounded_full()
                 .bg(rgb(0xd8dce6))
-                .child(
-                    div()
-                        .h_full()
-                        .w(gpui::relative(fraction.clamp(0., 1.) as f32))
-                        .rounded_full()
-                        .bg(rgb(0x415de5)),
-                ),
+                .child(div().h_full().w(fraction).rounded_full().bg(rgb(0x415de5))),
         )
+        .when(show_thumb, |slider| {
+            slider.child(
+                div()
+                    .absolute()
+                    .left(fraction)
+                    .ml(px(-5.))
+                    .top(px(3.))
+                    .size(px(10.))
+                    .rounded_full()
+                    .bg(rgb(0x415de5)),
+            )
+        })
         .child(
             gpui::canvas(
-                |bounds, _, _| bounds,
-                move |_, bounds, window, _| {
-                    let adjust = std::rc::Rc::new(adjust);
-                    let drag = adjust.clone();
-                    window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _, cx| {
-                        if phase == gpui::DispatchPhase::Bubble
-                            && event.dragging()
-                            && bounds.contains(&event.position)
-                            && bounds.size.width > px(0.)
-                        {
-                            drag(
-                                f64::from(
-                                    ((event.position.x - bounds.origin.x) / bounds.size.width)
-                                        .clamp(0., 1.),
-                                ),
-                                cx,
-                            );
-                        }
-                    });
+                move |_, window, cx| {
+                    window
+                        .use_keyed_state(id, cx, |_, _| Rc::new(Cell::new(None::<f64>)))
+                        .read(cx)
+                        .clone()
+                },
+                move |bounds, pressed, window, _| {
+                    if bounds.size.width <= px(0.) {
+                        return;
+                    }
+                    let fraction_at = move |position: gpui::Point<gpui::Pixels>| {
+                        f64::from(
+                            ((position.x - bounds.origin.x) / bounds.size.width).clamp(0., 1.),
+                        )
+                    };
+                    let adjust = Rc::new(adjust);
+                    let drag = Rc::clone(&adjust);
+                    let move_state = Rc::clone(&pressed);
+                    let down_state = Rc::clone(&pressed);
                     window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, _, cx| {
                         if phase == gpui::DispatchPhase::Bubble
                             && event.button == gpui::MouseButton::Left
                             && bounds.contains(&event.position)
-                            && bounds.size.width > px(0.)
                         {
-                            adjust(
-                                f64::from(
-                                    ((event.position.x - bounds.origin.x) / bounds.size.width)
-                                        .clamp(0., 1.),
-                                ),
-                                cx,
-                            );
+                            let next = fraction_at(event.position);
+                            down_state.set(Some(next));
+                            adjust(next, cx);
+                        }
+                    });
+                    window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _, cx| {
+                        if phase != gpui::DispatchPhase::Bubble {
+                            return;
+                        }
+                        if !event.dragging() {
+                            move_state.set(None);
+                        } else if let Some(previous) = move_state.get() {
+                            let next = fraction_at(event.position);
+                            if next != previous {
+                                move_state.set(Some(next));
+                                drag(next, cx);
+                            }
+                        }
+                    });
+                    window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, _| {
+                        if phase == gpui::DispatchPhase::Bubble
+                            && event.button == gpui::MouseButton::Left
+                        {
+                            pressed.set(None);
                         }
                     });
                 },

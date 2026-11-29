@@ -38,6 +38,32 @@ fn server(bodies: Vec<&'static str>) -> (Transport, Session, std::thread::JoinHa
 }
 
 #[tokio::test]
+async fn nickname_refresh_reads_public_profile_for_current_session() {
+    let (transport, session, server) = server(vec![
+        r#"{"code":200,"data":{"userInfo":{"nickname":"新昵称"}}}"#,
+        r#"{"code":200,"data":{"userInfo":{"nickname":" "}}}"#,
+    ]);
+    session.set("42".into(), "example".into());
+    let revision = session.snapshot().revision;
+    assert_eq!(
+        nickname_at_revision(&transport, revision).await.unwrap(),
+        Some("新昵称".into())
+    );
+    assert_eq!(
+        nickname_at_revision(&transport, revision).await.unwrap(),
+        None
+    );
+    session.set("43".into(), "another".into());
+    assert!(matches!(
+        nickname_at_revision(&transport, revision).await,
+        Err(AccountError::Transport(TransportError::SessionChanged))
+    ));
+    for request in server.join().unwrap() {
+        assert!(request.starts_with("GET /api/ucenter/users/pub/42"));
+    }
+}
+
+#[tokio::test]
 async fn listening_reports_map_data_and_bound_write() {
     let (transport, session, server) = server(vec![
         r#"{"code":200,"data":{"musicList":[{"id":118991,"name":"A","playcnt":3},{"id":0}]}}"#,

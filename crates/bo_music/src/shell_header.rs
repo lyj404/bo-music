@@ -135,6 +135,7 @@ impl MusicApp {
                                 this.show_account = true;
                                 this.panels.player_tools_open = false;
                                 let _ = this.service.commands.send(Command::RefreshAccounts);
+                                let _ = this.service.commands.send(Command::RefreshAccountNickname);
                                 cx.notify();
                             }
                         }),
