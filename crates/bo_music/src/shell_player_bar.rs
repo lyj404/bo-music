@@ -50,27 +50,44 @@ impl MusicApp {
             .flex()
             .items_center()
             .gap_3()
-            .child(self.cover(player.and_then(|p| p.cover_url.as_deref()), 55., cx))
             .child(
                 div()
+                    .id("current-track-lyrics")
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .flex_col()
-                    .gap_1()
+                    .items_center()
+                    .gap_3()
+                    .rounded_md()
+                    .when(track.is_some(), |info| {
+                        info.cursor_pointer()
+                            .hover(|info| info.bg(palette.hover))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_immersive_lyrics(window, cx);
+                            }))
+                    })
+                    .child(self.cover(player.and_then(|p| p.cover_url.as_deref()), 55., cx))
                     .child(
                         div()
-                            .truncate()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(rgb(0x788196))
-                            .child(artist),
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0x788196))
+                                    .child(artist),
+                            ),
                     ),
             )
             .child(
@@ -256,11 +273,7 @@ impl MusicApp {
                         )
                         .when(self.lyric_page.open, |button| button.bg(rgb(0xe9edff)))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            if this.lyric_page.open {
-                                this.close_immersive_lyrics(window, cx);
-                            } else {
-                                this.open_immersive_lyrics(window, cx);
-                            }
+                            this.toggle_immersive_lyrics(window, cx);
                         })),
                     )
                     .child(

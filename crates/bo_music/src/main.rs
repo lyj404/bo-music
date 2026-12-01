@@ -384,7 +384,7 @@ fn main() {
                         view.init_windows_tray(window, cx);
                     }
                     #[cfg(target_os = "linux")]
-                    {
+                    if gpui::guess_compositor() == "X11" {
                         let available = view.linux_tray_available.clone();
                         window.on_window_should_close(cx, move |window, _| {
                             if available.get() {
@@ -396,6 +396,7 @@ fn main() {
                         });
                     }
                     cx.activate(true);
+                    activate_main_window(window);
                 })
                 .expect("failed to initialize main window");
             cx.spawn(async move |cx| {

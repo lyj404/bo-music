@@ -259,6 +259,14 @@ impl MusicApp {
         window.focus(&self.lyric_page.focus);
     }
 
+    pub(super) fn toggle_immersive_lyrics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.lyric_page.open {
+            self.close_immersive_lyrics(window, cx);
+        } else {
+            self.open_immersive_lyrics(window, cx);
+        }
+    }
+
     pub(super) fn open_immersive_lyrics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.panels.player_tools_open = false;
         self.panels.show_effects = false;
