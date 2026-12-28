@@ -1,4 +1,6 @@
 //! GPUI desktop shell.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod account_page;
 mod appearance;
 mod artwork_cache;
@@ -325,6 +327,25 @@ fn main() {
         Ok(Some(primary)) => primary,
         Ok(None) => return,
         Err(error) => {
+            #[cfg(windows)]
+            {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
+
+                let message: Vec<u16> = format!("无法启动 bo-music：{error}")
+                    .encode_utf16()
+                    .chain([0])
+                    .collect();
+                let title: Vec<u16> = "bo-music\0".encode_utf16().collect();
+                unsafe {
+                    MessageBoxW(
+                        std::ptr::null_mut(),
+                        message.as_ptr(),
+                        title.as_ptr(),
+                        MB_ICONERROR,
+                    );
+                }
+            }
+            #[cfg(not(windows))]
             eprintln!("无法启动bo-music：{error}");
             std::process::exit(1);
         }
