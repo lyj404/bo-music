@@ -304,17 +304,17 @@ async fn play_all_loads_remaining_pages_and_keeps_partial_results_on_failure() {
     };
     browser.tracks.push(track(123));
     browser.track_cursor.advance(1);
-    browser.play_all(Arc::clone(&transport), tx.clone());
+    browser.play_all(0, Arc::clone(&transport), tx.clone());
     finish_next(&mut browser, &mut rx, &session).await;
-    let partial = browser.take_play_all().unwrap();
+    let (partial, _) = browser.take_play_all().unwrap();
     assert_eq!(
         partial.iter().map(|item| item.id).collect::<Vec<_>>(),
         vec![123, 124]
     );
     assert!(browser.view().error && browser.view().has_more);
-    browser.play_all(transport, tx);
+    browser.play_all(0, transport, tx);
     finish_next(&mut browser, &mut rx, &session).await;
-    assert_eq!(browser.take_play_all().unwrap().len(), 2);
+    assert_eq!(browser.take_play_all().unwrap().0.len(), 2);
     assert!(!browser.view().has_more);
     server.join().unwrap();
 }
@@ -341,7 +341,7 @@ async fn cancelling_play_all_discards_late_pages() {
     };
     browser.tracks.push(track(123));
     browser.track_cursor.advance(1);
-    browser.play_all(transport, tx);
+    browser.play_all(0, transport, tx);
     let generation = browser.generation;
     let revision = session.snapshot().revision;
     assert!(browser.cancel_play_all());

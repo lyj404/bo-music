@@ -16,6 +16,7 @@ impl MusicApp {
         }
         self.appearance_page.open = false;
         self.shortcuts.open = false;
+        self.set_batch_mode(None);
         self.navigation.browse = None;
         self.navigation.overview_detail_open = false;
         let query = self.search.input.read(cx).text().trim().to_owned();

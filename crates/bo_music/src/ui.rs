@@ -1,5 +1,6 @@
 //! Shared visual primitives for the Fluent desktop interface.
-use gpui::{App, Div, Rgba, Stateful, Svg, div, prelude::*, px};
+use gpui::{Animation, AnimationExt, App, Div, Rgba, Stateful, Svg, div, prelude::*, px};
+use std::time::Duration;
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 pub struct Assets;
@@ -34,6 +35,7 @@ impl gpui::AssetSource for Assets {
             "icons/more.svg" => include_bytes!("../assets/icons/more.svg"),
             "icons/volume.svg" => include_bytes!("../assets/icons/volume.svg"),
             "icons/close.svg" => include_bytes!("../assets/icons/close.svg"),
+            "icons/check.svg" => include_bytes!("../assets/icons/check.svg"),
             "icons/share.svg" => include_bytes!("../assets/icons/share.svg"),
             "icons/edit.svg" => include_bytes!("../assets/icons/edit.svg"),
             "icons/delete.svg" => include_bytes!("../assets/icons/delete.svg"),
@@ -150,7 +152,7 @@ pub fn primary_icon_button(
         .rounded_full()
         .bg(rgb(0x4d66e5))
         .text_color(gpui::rgb(0xffffff))
-        .child(icon(name, gpui::rgb(0xffffff)))
+        .child(icon(name, gpui::rgb(0xffffff)).size(px(20.)))
         .when(enabled, |button| {
             button
                 .cursor_pointer()
@@ -159,6 +161,155 @@ pub fn primary_icon_button(
         })
         .when(!enabled, |button| button.cursor_default().opacity(0.45))
         .tooltip(move |_, cx| cx.new(|_| Hint(label)).into())
+}
+
+pub fn playing_bars(color: Rgba) -> impl IntoElement {
+    div()
+        .flex()
+        .items_end()
+        .gap(px(2.5))
+        .h(px(14.))
+        .with_animation(
+            "playing-bars",
+            Animation::new(Duration::from_millis(960)).repeat(),
+            move |bars, progress| {
+                bars.children([0.0, 0.33, 0.66].map(|phase| {
+                    let wave = ((progress + phase) * std::f32::consts::TAU).sin();
+                    div()
+                        .w(px(2.5))
+                        .h(px(8.5 + 4.5 * wave))
+                        .rounded_full()
+                        .bg(color)
+                }))
+            },
+        )
+}
+
+pub fn batch_toolbar(cx: &App) -> Div {
+    let colors = crate::appearance::palette(cx);
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .mb_3()
+        .p_2()
+        .rounded_lg()
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.surface)
+        .text_sm()
+        .text_color(colors.muted)
+}
+
+pub fn batch_action(
+    id: &'static str,
+    name: &'static str,
+    label: &'static str,
+    cx: &App,
+) -> Stateful<Div> {
+    let colors = crate::appearance::palette(cx);
+    let destructive = name == "delete";
+    let ink = if destructive {
+        colors.danger
+    } else {
+        colors.text
+    };
+    let hover = if destructive {
+        colors.danger_hover
+    } else {
+        colors.hover
+    };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_1()
+        .px_2()
+        .h(px(30.))
+        .rounded_md()
+        .text_color(ink)
+        .cursor_pointer()
+        .hover(move |button| button.bg(hover))
+        .active(|button| button.opacity(0.78))
+        .child(icon(name, ink).size(px(14.)))
+        .child(label)
+}
+
+pub fn batch_select_all(id: &'static str, count: usize, total: usize, cx: &App) -> Stateful<Div> {
+    let colors = crate::appearance::palette(cx);
+    let selected = total > 0 && count == total;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .h(px(30.))
+        .rounded_md()
+        .bg(if count > 0 {
+            colors.accent_hover
+        } else {
+            colors.elevated
+        })
+        .text_color(if count > 0 {
+            colors.accent
+        } else {
+            colors.text
+        })
+        .when(total > 0, |button| {
+            button
+                .cursor_pointer()
+                .hover(|button| button.bg(colors.accent_hover))
+                .active(|button| button.opacity(0.78))
+        })
+        .when(total == 0, |button| button.opacity(0.5))
+        .child(selection_mark(selected, count > 0 && !selected, cx))
+        .child("全选已加载")
+}
+
+pub fn track_checkbox(id: impl Into<gpui::ElementId>, checked: bool, cx: &App) -> Stateful<Div> {
+    let colors = crate::appearance::palette(cx);
+    div()
+        .id(id)
+        .size(px(24.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|button| button.bg(colors.accent_hover))
+        .active(|button| button.opacity(0.72))
+        .child(selection_mark(checked, false, cx))
+}
+
+fn selection_mark(checked: bool, mixed: bool, cx: &App) -> Div {
+    let colors = crate::appearance::palette(cx);
+    let active = checked || mixed;
+    let accent = crate::appearance::paint(cx)(0x4d66e5);
+    div()
+        .size(px(16.))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .border_1()
+        .border_color(if active { accent } else { colors.muted })
+        .when(active, |mark| mark.bg(accent))
+        .when(checked, |mark| {
+            mark.child(icon("check", gpui::rgb(0xffffff)).size(px(12.)))
+        })
+        .when(mixed, |mark| {
+            mark.child(
+                div()
+                    .w(px(8.))
+                    .h(px(2.))
+                    .rounded_full()
+                    .bg(gpui::rgb(0xffffff)),
+            )
+        })
 }
 
 pub fn eyebrow(label: &'static str, cx: &App) -> Div {
@@ -301,21 +452,55 @@ pub fn slider(
         )
 }
 
+pub(super) fn app_icon(width: i32, height: i32) -> Option<&'static [u8]> {
+    icon_payload(
+        include_bytes!("../../../assets/bo_music.ico"),
+        width,
+        height,
+    )
+}
+
+pub(super) fn icon_payload(bytes: &[u8], width: i32, height: i32) -> Option<&[u8]> {
+    if bytes.get(..4)? != [0, 0, 1, 0] {
+        return None;
+    }
+    let count = usize::from(u16::from_le_bytes(bytes.get(4..6)?.try_into().ok()?));
+    let entries_end = 6 + count * 16;
+    let entries = bytes.get(6..entries_end)?;
+    entries
+        .chunks_exact(16)
+        .filter_map(|entry| {
+            let dimension = |value: u8| if value == 0 { 256 } else { i32::from(value) };
+            let distance =
+                dimension(entry[0]).abs_diff(width) + dimension(entry[1]).abs_diff(height);
+            let length = u32::from_le_bytes(entry[8..12].try_into().ok()?) as usize;
+            let start = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
+            if length == 0 || start < entries_end {
+                return None;
+            }
+            Some((distance, bytes.get(start..start.checked_add(length)?)?))
+        })
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, payload)| payload)
+}
+
 pub fn logo() -> gpui::Img {
     static IMAGE: std::sync::OnceLock<std::sync::Arc<gpui::Image>> = std::sync::OnceLock::new();
     gpui::img(
         IMAGE
             .get_or_init(|| {
+                let png = app_icon(32, 32)
+                    .filter(|frame| frame.starts_with(b"\x89PNG\r\n\x1a\n"))
+                    .unwrap_or(include_bytes!("../../../assets/bo_music.png"));
                 std::sync::Arc::new(gpui::Image::from_bytes(
                     gpui::ImageFormat::Png,
-                    include_bytes!("../../../assets/bo_music.png").to_vec(),
+                    png.to_vec(),
                 ))
             })
             .clone(),
     )
-    .size(px(30.))
+    .size(px(32.))
     .flex_shrink_0()
-    .rounded_lg()
     .object_fit(gpui::ObjectFit::Contain)
 }
 

@@ -4,7 +4,8 @@ macro_rules! playback_arms {
     ($command:ident [$($arms:tt)*] $rest:tt;
         $events:ident, $sender:ident, $transport:ident,
         $settings:ident, $preferences:ident, $volume:ident,
-        $muted:ident, $floating_windows:ident, $floating_save_at:ident,
+        $muted:ident, $slider_volume_request_id:ident, $volume_save_at:ident,
+        $floating_windows:ident, $floating_save_at:ident,
         $main_placement:ident, $main_save_at:ident, $audio_effects:ident,
         $ambient_root:ident, $current_filter:ident, $queue_store:ident,
         $persist_enabled:ident, $mv:ident, $player:ident,
@@ -97,26 +98,6 @@ macro_rules! playback_arms {
                         let _ = $events.send(Event::Browse($browser.view()));
                     }
                     match $player.enqueue_and_play(track) {
-                        Ok(ticket) => {
-                            let _ = $events.send(Event::Status("正在获取音源…".into()));
-                            launch(ticket, &$sender, &mut $resolution_task, &mut $prefetch);
-                        }
-                        Err(_) => {
-                            let _ = $events.send(Event::Status("无法开始播放".into()));
-                        }
-                    }
-                }
-            }
-            Command::PlayBrowse(index, expected_id, generation) => {
-                if let Some($player) = $player.as_mut()
-                    && let Some(track) = $browser.playable_track(index, expected_id, generation)
-                {
-                    $mv.close(false);
-                    if $browser.cancel_play_all() {
-                        let _ = $events.send(Event::Browse($browser.view()));
-                    }
-                    match $player.enqueue_and_play_with_origin(track, $browser.playback_origin())
-                    {
                         Ok(ticket) => {
                             let _ = $events.send(Event::Status("正在获取音源…".into()));
                             launch(ticket, &$sender, &mut $resolution_task, &mut $prefetch);
@@ -328,18 +309,26 @@ macro_rules! playback_arms {
                     }
                 }
             }
-            Command::VolumeDelta(_) | Command::SetVolume(_) => {
+            Command::VolumeDelta(_) | Command::SetVolume(_) | Command::SetSliderVolume(..) => {
+                let (next, slider_request) = match $command {
+                    Command::VolumeDelta(delta) => ($volume + f64::from(delta), None),
+                    Command::SetVolume(next) if next.is_finite() => (next, None),
+                    Command::SetSliderVolume(request_id, next) => (f64::from(next), Some(request_id)),
+                    _ => continue,
+                };
+                let next = next.clamp(0.0, 100.0);
+                if let Some(request_id) = slider_request {
+                    $slider_volume_request_id = request_id;
+                }
                 if let Some($player) = $player.as_ref() {
-                    let next = match $command {
-                        Command::VolumeDelta(delta) => $volume + f64::from(delta),
-                        Command::SetVolume(next) if next.is_finite() => next,
-                        _ => continue,
-                    }
-                    .clamp(0.0, 100.0);
                     if $player.$volume(next).is_ok() {
                         $muted = false;
                         $volume = next;
-                        if $settings.set_volume($volume).is_err() {
+                        if slider_request.is_some() {
+                            $volume_save_at = Some(std::time::Instant::now() + Duration::from_millis(400));
+                        } else if $settings.set_volume($volume).is_ok() {
+                            $volume_save_at = None;
+                        } else {
                             let _ = $events.send(Event::Status("音量保存失败".into()));
                         }
                     } else {
@@ -483,6 +472,9 @@ macro_rules! playback_arms {
                 }
             }
             Command::Shutdown => {
+                if $volume_save_at.is_some() {
+                    let _ = $settings.set_volume($volume);
+                }
                 if $main_save_at.is_some()
                     && let Some(bounds) = $main_placement
                 {

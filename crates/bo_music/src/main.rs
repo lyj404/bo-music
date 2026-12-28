@@ -17,6 +17,7 @@ mod month_page;
 mod mv_page;
 mod playlist_ui;
 mod search_view;
+mod shell_account;
 mod shell_browse;
 mod shell_browse_rows;
 mod shell_comments;
@@ -124,6 +125,8 @@ struct MusicApp {
     recent_error: Option<String>,
     status: String,
     player: Option<PlayerView>,
+    volume_request_id: u64,
+    pending_volume: Option<u8>,
     #[cfg(windows)]
     windows_media: Option<windows_media::WindowsMedia>,
     #[cfg(windows)]
@@ -234,6 +237,8 @@ impl MusicApp {
             recent_error: None,
             status: "正在启动…".into(),
             player: None,
+            volume_request_id: 0,
+            pending_volume: None,
             like: LikeView::default(),
             lyrics: LyricsView::Empty,
             lyric_scroll: ScrollHandle::new(),

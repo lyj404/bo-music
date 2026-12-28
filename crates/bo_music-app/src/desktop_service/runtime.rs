@@ -64,6 +64,8 @@ impl Service {
                     Err(_) => { let _ = events.send(Event::Status("无法读取播放设置".into())); return; }
                 };
                 let mut volume = settings.volume().unwrap_or(100.0);
+                let mut slider_volume_request_id = 0;
+                let mut volume_save_at = None;
                 let mut muted = false;
                 let mut floating_windows = settings.floating_windows().unwrap_or_default();
                 let mut floating_save_at = None;
@@ -303,6 +305,12 @@ impl Service {
                 loop {
                     tokio::select! {
                         _ = timer.tick() => {
+                            if volume_save_at.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
+                                volume_save_at = None;
+                                if settings.set_volume(volume).is_err() {
+                                    let _ = events.send(Event::Status("音量保存失败".into()));
+                                }
+                            }
                             if main_save_at.is_some_and(|deadline| std::time::Instant::now() >= deadline)
                                 && let Some(bounds) = main_placement {
                                 main_save_at = if settings.set_main_window_bounds(bounds).is_ok() { None }
@@ -407,7 +415,7 @@ impl Service {
                                         let _ = events.send(Event::Lyrics(LyricsView::Empty));
                                     }
                                 }
-                                let view = player_view(player, if muted { 0. } else { volume }, &audio_effects);
+                                let view = player_view(player, if muted { 0. } else { volume }, slider_volume_request_id, &audio_effects);
                                 #[cfg(any(target_os = "linux", test))]
                                 if let Some(mpris) = &mut mpris {
                                     mpris.publish(&view);
@@ -502,10 +510,11 @@ impl Service {
                                 catalog_arms [
                                     events, sender, transport, player, query_generation, query_text,
                                     cursor, search_results, search_loading, search_task, resolution_task,
-                                    prefetch, browser, home, music_library, auth_busy,
+                                    prefetch, browser, home, music_library, mv, auth_busy,
                                 ]
                                 playback_arms [
                                     events, sender, transport, settings, preferences, volume, muted,
+                                    slider_volume_request_id, volume_save_at,
                                     floating_windows, floating_save_at, main_placement, main_save_at,
                                     audio_effects, ambient_root, current_filter, queue_store,
                                     persist_enabled, mv, player, lyrics_key, lyrics_generation,

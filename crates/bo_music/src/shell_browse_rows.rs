@@ -10,6 +10,16 @@ impl MusicApp {
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
         let rgb = appearance::paint(cx);
+        let colors = appearance::palette(cx);
+        let current = self.player.as_ref().filter(|player| {
+            matches!(player.state, PlaybackState::Playing | PlaybackState::Paused)
+        });
+        let current_row = match (&view.content, current.and_then(|player| player.track_id)) {
+            (BrowseContent::Tracks(tracks), Some(id)) => {
+                tracks.iter().position(|track| track.id == id)
+            }
+            _ => None,
+        };
         match &view.content {
             BrowseContent::Charts(sections) => sections
                 .iter()
@@ -201,7 +211,9 @@ impl MusicApp {
                     let editable_playlist = view.editable_playlist;
                     let checked = selected.contains(&(index, track_id));
                     let source = BatchSource::Browse(generation);
+                    let selecting = self.batch_generation == Some(source);
                     let show_actions = self.row_actions == Some((source, index, track_id));
+                    let is_current = current_row == Some(index);
                     div()
                         .id(("playlist-track", index))
                         .group("browse-track-row")
@@ -212,28 +224,24 @@ impl MusicApp {
                         .p_3()
                         .rounded_md()
                         .cursor_pointer()
-                        .hover(|row| row.bg(rgb(0xe9edf5)))
-                        .when(track_id > 0, |row| {
+                        .when(checked && !is_current, |row| row.bg(colors.elevated))
+                        .when(is_current, |row| row.bg(colors.accent_hover))
+                        .hover(|row| {
+                            row.bg(if is_current {
+                                colors.accent_hover
+                            } else {
+                                colors.hover
+                            })
+                        })
+                        .when(selecting && track_id <= 0, |row| {
+                            row.child(div().w(px(24.)))
+                        })
+                        .when(selecting && track_id > 0, |row| {
                             row.child(
-                                div()
-                                    .id(("batch-select-track", index))
-                                    .cursor_pointer()
-                                    .text_color(rgb(0x415de5))
-                                    .child(if checked { "☑" } else { "☐" })
+                                ui::track_checkbox(("batch-select-track", index), checked, cx)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
-                                        if this.batch_generation
-                                            != Some(BatchSource::Browse(generation))
-                                        {
-                                            this.batch_selection.clear();
-                                            this.batch_generation =
-                                                Some(BatchSource::Browse(generation));
-                                        }
-                                        if !this.batch_selection.insert((index, track_id)) {
-                                            this.batch_selection.remove(&(index, track_id));
-                                        }
-                                        this.batch_remove_confirm = false;
-                                        cx.notify();
+                                        this.toggle_batch_track(source, index, track_id, cx);
                                     })),
                             )
                         })
@@ -241,14 +249,34 @@ impl MusicApp {
                         .child(
                             div()
                                 .w(px(36.))
-                                .text_color(rgb(0x8a91a2))
-                                .child(format!("{:02}", index + 1)),
+                                .flex()
+                                .items_center()
+                                .text_color(colors.muted)
+                                .child(if !is_current {
+                                    div().child(format!("{:02}", index + 1)).into_any_element()
+                                } else if current.is_some_and(|p| p.state == PlaybackState::Playing)
+                                {
+                                    ui::playing_bars(colors.accent).into_any_element()
+                                } else {
+                                    ui::icon("pause", colors.accent)
+                                        .size(px(15.))
+                                        .into_any_element()
+                                }),
                         )
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().truncate().child(track.title.clone()))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .when(is_current, |title| {
+                                            title
+                                                .text_color(colors.accent)
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        })
+                                        .child(track.title.clone()),
+                                )
                                 .child(
                                     div()
                                         .truncate()
@@ -376,7 +404,11 @@ impl MusicApp {
                                     ),
                             )
                         })
-                        .on_click(cx.listener(move |this, _, _, _| {
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if selecting {
+                                this.toggle_batch_track(source, index, track_id, cx);
+                                return;
+                            }
                             let _ = this
                                 .service
                                 .commands

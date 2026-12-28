@@ -671,9 +671,9 @@ async fn charts_retry_open_page_play_all_and_back() {
         matches!(browser.view().content, BrowseContent::Tracks(ref tracks) if tracks[0].id == 123)
     );
     assert!(browser.view().has_more);
-    browser.play_all(Arc::clone(&transport), tx);
+    browser.play_all(0, Arc::clone(&transport), tx);
     finish_next(&mut browser, &mut rx, &session).await;
-    assert_eq!(browser.take_play_all().unwrap()[0].id, 123);
+    assert_eq!(browser.take_play_all().unwrap().0[0].id, 123);
     assert!(!browser.view().has_more);
     browser.back();
     assert!(
@@ -871,9 +871,9 @@ async fn album_and_artist_search_open_and_page_their_tracks() {
     assert!(
         matches!(browser.view().content, BrowseContent::Tracks(ref tracks) if tracks[0].id == 102)
     );
-    browser.play_all(transport, tx);
+    browser.play_all(0, transport, tx);
     finish_next(&mut browser, &mut rx, &session).await;
-    assert_eq!(browser.take_play_all().unwrap()[0].id, 102);
+    assert_eq!(browser.take_play_all().unwrap().0[0].id, 102);
     assert!(!browser.view().has_more);
     server.join().unwrap();
 }

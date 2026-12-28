@@ -118,8 +118,10 @@ impl Browser {
                 Request::AllTracks(source, mut cursor) => {
                     let mut tracks = Vec::new();
                     let mut warning = None;
-                    for _ in 0..20 {
-                        if cursor.exhausted() {
+                    let playlist = matches!(source, TrackSource::Playlist(..));
+                    let mut pages = 0;
+                    while !cursor.exhausted() {
+                        if !playlist && pages == 20 {
                             break;
                         }
                         if transport.session().snapshot().revision != revision {
@@ -127,7 +129,10 @@ impl Browser {
                             break;
                         }
                         match fetch_tracks(&transport, source, &mut cursor).await {
-                            Ok(items) => tracks.extend(items),
+                            Ok(items) => {
+                                tracks.extend(items);
+                                pages += 1;
+                            }
                             Err(_) => {
                                 warning = Some("部分歌曲加载失败，将使用已加载的歌曲".into());
                                 break;
@@ -466,29 +471,38 @@ impl Browser {
         }
     }
     /// Load remaining pages before replacing the queue; failed pages leave a retryable cursor.
-    pub fn play_all(&mut self, transport: Arc<Transport>, sender: mpsc::UnboundedSender<Command>) {
-        if self.loading || self.artist_albums_active || self.tracks.is_empty() {
+    pub fn play_all(
+        &mut self,
+        index: usize,
+        transport: Arc<Transport>,
+        sender: mpsc::UnboundedSender<Command>,
+    ) {
+        if self.artist_albums_active || index >= self.tracks.len() {
             return;
         }
         let Some(selected) = &self.selected else {
             return;
         };
+        if let Some(pending_index) = &mut self.play_all_pending {
+            *pending_index = index;
+            return;
+        }
         if self.track_cursor.exhausted() {
-            self.play_all_ready = Some(self.tracks.clone());
+            self.play_all_ready = Some((self.tracks.clone(), index));
             return;
         }
         let request = Request::AllTracks(selected.source(), self.track_cursor.clone());
         self.request(transport, sender, request);
-        self.play_all_pending = true;
+        self.play_all_pending = Some(index);
     }
     pub fn cancel_play_all(&mut self) -> bool {
-        if !self.play_all_pending {
+        if self.play_all_pending.is_none() {
             return false;
         }
         self.cancel_pending();
         true
     }
-    pub fn take_play_all(&mut self) -> Option<Vec<Track>> {
+    pub fn take_play_all(&mut self) -> Option<(Vec<Track>, usize)> {
         self.play_all_ready.take()
     }
 }

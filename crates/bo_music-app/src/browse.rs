@@ -224,8 +224,8 @@ pub struct Browser {
     artist_parent: Option<ArtistReturn>,
     loading: bool,
     error: Option<String>,
-    play_all_pending: bool,
-    play_all_ready: Option<Vec<Track>>,
+    play_all_pending: Option<usize>,
+    play_all_ready: Option<(Vec<Track>, usize)>,
 }
 
 struct ArtistReturn {
@@ -271,7 +271,7 @@ impl Default for Browser {
             artist_parent: None,
             loading: false,
             error: None,
-            play_all_pending: false,
+            play_all_pending: None,
             play_all_ready: None,
         }
     }
@@ -456,6 +456,10 @@ impl Browser {
         };
         (origin.id > 0 && origin.source_type > 0).then_some(origin)
     }
+    pub fn is_playlist(&self) -> bool {
+        matches!(self.selected, Some(Selection::Playlist(_)))
+    }
+
     pub fn playable_track(&self, index: usize, expected_id: i64, generation: u64) -> Option<Track> {
         if generation != self.generation || self.selected.is_none() || self.artist_albums_active {
             return None;
@@ -486,7 +490,7 @@ impl Browser {
             task.abort();
         }
         self.loading = false;
-        self.play_all_pending = false;
+        self.play_all_pending = None;
         self.play_all_ready = None;
     }
     /// Cancel outstanding account-bound requests while keeping visible data.
@@ -679,13 +683,12 @@ impl Browser {
                 self.track_cursor = cursor;
                 self.tracks.extend(items);
                 self.error = warning;
-                self.play_all_pending = false;
-                if !self.tracks.is_empty() {
-                    self.play_all_ready = Some(self.tracks.clone());
+                if let Some(index) = self.play_all_pending.take() {
+                    self.play_all_ready = Some((self.tracks.clone(), index));
                 }
             }
             Err(error) => {
-                self.play_all_pending = false;
+                self.play_all_pending = None;
                 self.error = Some(error);
             }
         }
@@ -758,7 +761,9 @@ impl Browser {
                 },
             )
         };
-        let message = if self.loading {
+        let message = if self.play_all_pending.is_some() {
+            "正在准备播放队列…".into()
+        } else if self.loading {
             "正在加载…".into()
         } else if let Some(error) = &self.error {
             error.clone()

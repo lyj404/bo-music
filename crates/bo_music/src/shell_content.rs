@@ -7,6 +7,7 @@ impl MusicApp {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let rgb = appearance::paint(cx);
+        let colors = appearance::palette(cx);
         let queue_stamp = self
             .player
             .as_ref()
@@ -16,6 +17,7 @@ impl MusicApp {
         } else {
             BatchSource::Search(self.search.generation)
         };
+        let list_selecting = self.batch_generation == Some(list_source);
         let rows = if self.navigation.page == Page::Recent {
             &self.recent_tracks
         } else {
@@ -29,8 +31,7 @@ impl MusicApp {
             let next_track = track.clone();
             let valid_track = track.id > 0;
             let track_id = track.id;
-            let checked = self.batch_generation == Some(list_source)
-                && self.batch_selection.contains(&(index, track_id));
+            let checked = list_selecting && self.batch_selection.contains(&(index, track_id));
             let show_actions = self.row_actions == Some((list_source, index, track_id));
             let title = track.title.clone();
             let artist = track.artist_text.clone();
@@ -44,8 +45,13 @@ impl MusicApp {
                 .gap_3()
                 .p_3()
                 .rounded_md()
+                .when(checked, |row| row.bg(colors.elevated))
                 .hover(|style| style.bg(rgb(0xe9edf5)).cursor_pointer())
-                .on_click(cx.listener(move |this, _, _, _| {
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if list_selecting {
+                        this.toggle_batch_track(list_source, index, track_id, cx);
+                        return;
+                    }
                     let tracks = if this.navigation.page == Page::Recent {
                         &this.recent_tracks
                     } else {
@@ -56,24 +62,15 @@ impl MusicApp {
                         .commands
                         .send(Command::Play(tracks.clone(), index));
                 }))
-                .when(valid_track, |row| {
+                .when(list_selecting && !valid_track, |row| {
+                    row.child(div().w(px(24.)))
+                })
+                .when(list_selecting && valid_track, |row| {
                     row.child(
-                        div()
-                            .id(("list-batch-select-track", index))
-                            .cursor_pointer()
-                            .text_color(rgb(0x415de5))
-                            .child(if checked { "☑" } else { "☐" })
+                        ui::track_checkbox(("list-batch-select-track", index), checked, cx)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
-                                if this.batch_generation != Some(list_source) {
-                                    this.batch_selection.clear();
-                                    this.batch_generation = Some(list_source);
-                                }
-                                if !this.batch_selection.insert((index, track_id)) {
-                                    this.batch_selection.remove(&(index, track_id));
-                                }
-                                this.batch_remove_confirm = false;
-                                cx.notify();
+                                this.toggle_batch_track(list_source, index, track_id, cx);
                             })),
                     )
                 })
@@ -200,67 +197,63 @@ impl MusicApp {
         } else {
             &self.search.tracks
         };
-        let mut list_selected = if self.batch_generation == Some(list_source) {
+        let mut list_selected = if list_selecting {
             self.batch_selection.iter().copied().collect::<Vec<_>>()
         } else {
             Vec::new()
         };
         list_selected.sort_unstable();
-        let all_list_tracks = list_tracks
-            .iter()
-            .enumerate()
-            .filter_map(|(index, track)| (track.id > 0).then_some((index, track.id)))
-            .collect::<HashSet<_>>();
+        let all_list_tracks = if list_selecting {
+            list_tracks
+                .iter()
+                .enumerate()
+                .filter_map(|(index, track)| (track.id > 0).then_some((index, track.id)))
+                .collect::<HashSet<_>>()
+        } else {
+            HashSet::new()
+        };
         let list_count = list_selected.len();
+        let list_total = all_list_tracks.len();
         let list_add_selection = list_selected.clone();
-        let list_batch_toolbar = div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .pb_3()
-            .text_sm()
-            .child(format!("已选 {list_count} 首"))
+        let list_batch_toolbar = ui::batch_toolbar(cx)
             .child(
-                div()
-                    .id("list-batch-all")
-                    .cursor_pointer()
-                    .text_color(rgb(0x415de5))
-                    .child("全选已加载")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.batch_selection = all_list_tracks.clone();
-                        this.batch_generation = Some(list_source);
+                ui::batch_select_all("list-batch-all", list_count, list_total, cx).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        if list_total == 0 || this.batch_generation != Some(list_source) {
+                            return;
+                        }
+                        if list_count == list_total {
+                            this.batch_selection.clear();
+                        } else {
+                            this.batch_selection = all_list_tracks.clone();
+                        }
                         cx.notify();
-                    })),
+                    }),
+                ),
             )
             .when(list_count > 0, |bar| {
-                bar.child(
-                    div()
-                        .id("list-batch-clear")
-                        .cursor_pointer()
-                        .text_color(rgb(0x415de5))
-                        .child("清空选择")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.batch_selection.clear();
-                            this.batch_generation = None;
-                            cx.notify();
-                        })),
-                )
+                bar.child(div().px_1().child(format!("已选 {list_count} 首")))
+                    .child(
+                        ui::batch_action("list-batch-clear", "close", "清空", cx).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.batch_selection.clear();
+                                cx.notify();
+                            }),
+                        ),
+                    )
             })
             .when(
                 list_count > 0 && !self.playlist_editor.busy && !self.auth.busy,
                 |bar| {
                     bar.child(
-                        div()
-                            .id("list-batch-add")
-                            .cursor_pointer()
-                            .text_color(rgb(0x415de5))
-                            .child("批量加入歌单")
-                            .on_click(cx.listener(move |this, _, _, _| {
+                        ui::batch_action("list-batch-add", "add", "加入歌单", cx).on_click(
+                            cx.listener(move |this, _, _, _| {
                                 let _ = this.service.commands.send(Command::OpenBatchPicker(
                                     list_source,
                                     list_add_selection.clone(),
                                 ));
-                            })),
+                            }),
+                        ),
                     )
                 },
             )
@@ -268,19 +261,24 @@ impl MusicApp {
                 list_count > 0 && !self.playlist_editor.busy && !self.auth.busy,
                 |bar| {
                     bar.child(
-                        div()
-                            .id("list-batch-like")
-                            .cursor_pointer()
-                            .text_color(rgb(0x415de5))
-                            .child("批量喜欢")
-                            .on_click(cx.listener(move |this, _, _, _| {
+                        ui::batch_action("list-batch-like", "heart", "喜欢", cx).on_click(
+                            cx.listener(move |this, _, _, _| {
                                 let _ = this.service.commands.send(Command::LikeSelected(
                                     list_source,
                                     list_selected.clone(),
                                 ));
-                            })),
+                            }),
+                        ),
                     )
                 },
+            )
+            .child(
+                ui::batch_action("list-batch-exit", "close", "退出选择", cx).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.set_batch_mode(None);
+                        cx.notify();
+                    },
+                )),
             );
         let browse_body = self.render_browse_content(queue_stamp, compact, cx);
         let home_body = if self.navigation.page == Page::Home && !self.navigation.home_playlist_open
@@ -454,80 +452,101 @@ impl MusicApp {
                         self.navigation.page == Page::Tracks
                             || self.navigation.page == Page::Recent,
                         |panel| {
-                            panel.child(list_batch_toolbar).child(
-                                div()
-                                    .id("search-results")
-                                    .flex_1()
-                                    .min_h_0()
-                                    .overflow_y_scroll()
-                                    .when(rows.is_empty(), |view| {
-                                        view.child(div().p_6().text_color(rgb(0x8a91a2)).child(
-                                            if self.navigation.page == Page::Recent {
-                                                if self.recent_loading {
-                                                    "正在加载最近播放…".to_owned()
-                                                } else {
-                                                    self.recent_error.clone().unwrap_or_else(|| {
-                                                        "暂无最近播放".to_owned()
-                                                    })
-                                                }
-                                            } else {
-                                                "输入关键词开始搜索".to_owned()
-                                            },
-                                        ))
-                                    })
-                                    .children(rows)
-                                    .when(
-                                        self.navigation.page == Page::Recent
-                                            && self.recent_error.is_some(),
-                                        |view| {
-                                            view.child(
-                                                div()
-                                                    .id("history-retry")
-                                                    .p_3()
-                                                    .text_color(rgb(0x415de5))
-                                                    .cursor_pointer()
-                                                    .child("重试")
-                                                    .on_click(cx.listener(|this, _, _, _| {
-                                                        let _ = this
-                                                            .service
-                                                            .commands
-                                                            .send(Command::ShowHistory);
-                                                    })),
-                                            )
-                                        },
-                                    )
-                                    .when(
-                                        self.navigation.page == Page::Tracks
-                                            && (self.search.has_more || self.search.loading),
-                                        |view| {
-                                            view.child(
-                                                ui::icon_button_labeled(
-                                                    "more",
-                                                    "refresh",
-                                                    if self.search.loading {
-                                                        "正在加载…"
-                                                    } else {
-                                                        "加载更多"
-                                                    },
+                            panel
+                                .when(list_selecting, |panel| panel.child(list_batch_toolbar))
+                                .when(
+                                    !list_selecting && list_tracks.iter().any(|track| track.id > 0),
+                                    |panel| {
+                                        panel.child(
+                                            div().flex().pb_2().child(
+                                                ui::batch_action(
+                                                    "list-batch-enter",
+                                                    "list",
+                                                    "批量选择",
                                                     cx,
                                                 )
-                                                .when(self.search.loading, |button| {
-                                                    button.opacity(0.45).cursor_default()
-                                                })
-                                                .when(!self.search.loading, |button| {
-                                                    button.cursor_pointer().on_click(cx.listener(
-                                                        |this, _, _, _| {
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.set_batch_mode(Some(list_source));
+                                                    cx.notify();
+                                                })),
+                                            ),
+                                        )
+                                    },
+                                )
+                                .child(
+                                    div()
+                                        .id("search-results")
+                                        .flex_1()
+                                        .min_h_0()
+                                        .overflow_y_scroll()
+                                        .when(rows.is_empty(), |view| {
+                                            view.child(div().p_6().text_color(rgb(0x8a91a2)).child(
+                                                if self.navigation.page == Page::Recent {
+                                                    if self.recent_loading {
+                                                        "正在加载最近播放…".to_owned()
+                                                    } else {
+                                                        self.recent_error.clone().unwrap_or_else(
+                                                            || "暂无最近播放".to_owned(),
+                                                        )
+                                                    }
+                                                } else {
+                                                    "输入关键词开始搜索".to_owned()
+                                                },
+                                            ))
+                                        })
+                                        .children(rows)
+                                        .when(
+                                            self.navigation.page == Page::Recent
+                                                && self.recent_error.is_some(),
+                                            |view| {
+                                                view.child(
+                                                    div()
+                                                        .id("history-retry")
+                                                        .p_3()
+                                                        .text_color(rgb(0x415de5))
+                                                        .cursor_pointer()
+                                                        .child("重试")
+                                                        .on_click(cx.listener(|this, _, _, _| {
                                                             let _ = this
                                                                 .service
                                                                 .commands
-                                                                .send(Command::SearchNext);
+                                                                .send(Command::ShowHistory);
+                                                        })),
+                                                )
+                                            },
+                                        )
+                                        .when(
+                                            self.navigation.page == Page::Tracks
+                                                && (self.search.has_more || self.search.loading),
+                                            |view| {
+                                                view.child(
+                                                    ui::icon_button_labeled(
+                                                        "more",
+                                                        "refresh",
+                                                        if self.search.loading {
+                                                            "正在加载…"
+                                                        } else {
+                                                            "加载更多"
                                                         },
-                                                    ))
-                                                }),
-                                            )
-                                        },
-                                    ),
-                            )
+                                                        cx,
+                                                    )
+                                                    .when(self.search.loading, |button| {
+                                                        button.opacity(0.45).cursor_default()
+                                                    })
+                                                    .when(!self.search.loading, |button| {
+                                                        button.cursor_pointer().on_click(
+                                                            cx.listener(|this, _, _, _| {
+                                                                let _ = this
+                                                                    .service
+                                                                    .commands
+                                                                    .send(Command::SearchNext);
+                                                            }),
+                                                        )
+                                                    }),
+                                                )
+                                            },
+                                        ),
+                                )
                         },
                     ),
             )

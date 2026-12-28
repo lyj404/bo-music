@@ -132,9 +132,7 @@ impl MusicApp {
                 }
                 if matches!(this.batch_generation, Some(BatchSource::Browse(generation)) if generation != view.generation)
                 {
-                    this.batch_selection.clear();
-                    this.batch_generation = None;
-                    this.batch_remove_confirm = false;
+                    this.set_batch_mode(None);
                 }
                 if matches!(this.playlist_editor.dialog, PlaylistDialog::Create)
                     && !view.my_playlists
@@ -214,9 +212,7 @@ impl MusicApp {
                     this.search.invalidate_suggestions();
                     this.navigation.home_playlist_open = false;
                     this.navigation.library_album_open = false;
-                    this.batch_selection.clear();
-                    this.batch_generation = None;
-                    this.batch_remove_confirm = false;
+                    this.set_batch_mode(None);
                     this.forget_pending = None;
                     this.playlist_editor.dialog = PlaylistDialog::Closed;
                     this.clear_playlist_cover(cx);
@@ -268,8 +264,7 @@ impl MusicApp {
             Event::Search(search) => {
                 if matches!(this.batch_generation, Some(BatchSource::Search(generation)) if generation != search.generation)
                 {
-                    this.batch_selection.clear();
-                    this.batch_generation = None;
+                    this.set_batch_mode(None);
                 }
                 this.search.generation = search.generation;
                 this.search.tracks = search.tracks;
@@ -279,8 +274,7 @@ impl MusicApp {
             Event::History(history) => {
                 if matches!(this.batch_generation, Some(BatchSource::History(generation)) if generation != history.generation)
                 {
-                    this.batch_selection.clear();
-                    this.batch_generation = None;
+                    this.set_batch_mode(None);
                 }
                 this.history_generation = history.generation;
                 this.recent_tracks = history.tracks;
@@ -293,6 +287,9 @@ impl MusicApp {
                 }
             }
             Event::Player(player) => {
+                if player.slider_volume_request_id == this.volume_request_id {
+                    this.pending_volume = None;
+                }
                 if this.clear_queue_pending.is_some_and(|stamp| {
                     stamp != (player.queue_account_revision, player.queue_revision)
                 }) {

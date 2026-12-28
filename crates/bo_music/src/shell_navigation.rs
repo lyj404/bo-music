@@ -1,10 +1,34 @@
 use super::*;
 
 impl MusicApp {
+    pub(super) fn set_batch_mode(&mut self, source: Option<BatchSource>) {
+        self.batch_generation = source;
+        self.batch_selection.clear();
+        self.batch_remove_confirm = false;
+    }
+
+    pub(super) fn toggle_batch_track(
+        &mut self,
+        source: BatchSource,
+        index: usize,
+        track_id: i64,
+        cx: &mut Context<Self>,
+    ) {
+        if self.batch_generation != Some(source) || track_id <= 0 {
+            return;
+        }
+        if !self.batch_selection.insert((index, track_id)) {
+            self.batch_selection.remove(&(index, track_id));
+        }
+        self.batch_remove_confirm = false;
+        cx.notify();
+    }
+
     pub(super) fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.appearance_page.open = false;
         self.shortcuts.open = false;
         self.navigation.enter(page);
+        self.set_batch_mode(None);
         self.row_actions = None;
         match page {
             Page::Home => {
@@ -45,6 +69,7 @@ impl MusicApp {
         if !self.can_go_back() {
             return;
         }
+        self.set_batch_mode(None);
         self.row_actions = None;
         self.navigation.browse_description_open = false;
         let _ = self.service.commands.send(Command::BrowseBack);

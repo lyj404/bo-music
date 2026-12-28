@@ -6,7 +6,7 @@ macro_rules! catalog_arms {
         $player:ident, $query_generation:ident, $query_text:ident,
         $cursor:ident, $search_results:ident, $search_loading:ident,
         $search_task:ident, $resolution_task:ident, $prefetch:ident,
-        $browser:ident, $home:ident, $music_library:ident,
+        $browser:ident, $home:ident, $music_library:ident, $mv:ident,
         $auth_busy:ident $(,)?
     ) => {
         collect_command_arms!($command [$($arms)*
@@ -342,23 +342,42 @@ macro_rules! catalog_arms {
                 $browser.next(Arc::clone(&$transport), $sender.clone());
                 let _ = $events.send(Event::Browse($browser.view()));
             }
-            Command::PlayAllPlaylist => {
-                if $player.is_none() {
+            Command::PlayAllPlaylist | Command::PlayBrowse(..) => {
+                let (index, track) = match $command {
+                    Command::PlayBrowse(index, expected_id, generation) => {
+                        let Some(track) = $browser.playable_track(index, expected_id, generation) else {
+                            continue;
+                        };
+                        (index, Some(track))
+                    }
+                    _ => (0, None),
+                };
+                let Some($player) = $player.as_mut() else {
                     let _ = $events.send(Event::Status("播放器不可用".into()));
                     continue;
-                }
-                $browser.play_all(Arc::clone(&$transport), $sender.clone());
-                let _ = $events.send(Event::Browse($browser.view()));
-                if let Some(tracks) = $browser.take_play_all()
-                    && let Some($player) = $player.as_mut()
-                {
-                    match $player.replace_with_origin(tracks, 0, $browser.playback_origin()) {
-                        Ok(ticket) => {
-                            launch(ticket, &$sender, &mut $resolution_task, &mut $prefetch)
-                        }
-                        Err(_) => {
-                            let _ = $events.send(Event::Status("无法开始播放".into()));
-                        }
+                };
+                let ticket = if let Some(track) = track.filter(|_| !$browser.is_playlist()) {
+                    $mv.close(false);
+                    if $browser.cancel_play_all() {
+                        let _ = $events.send(Event::Browse($browser.view()));
+                    }
+                    $player.enqueue_and_play_with_origin(track, $browser.playback_origin())
+                } else {
+                    $browser.play_all(index, Arc::clone(&$transport), $sender.clone());
+                    let _ = $events.send(Event::Browse($browser.view()));
+                    let Some((tracks, index)) = $browser.take_play_all() else {
+                        continue;
+                    };
+                    $mv.close(false);
+                    $player.replace_with_origin(tracks, index, $browser.playback_origin())
+                };
+                match ticket {
+                    Ok(ticket) => {
+                        let _ = $events.send(Event::Status("正在获取音源…".into()));
+                        launch(ticket, &$sender, &mut $resolution_task, &mut $prefetch);
+                    }
+                    Err(_) => {
+                        let _ = $events.send(Event::Status("无法开始播放".into()));
                     }
                 }
             }
@@ -372,10 +391,11 @@ macro_rules! catalog_arms {
                     )
                 {
                     let _ = $events.send(Event::Browse($browser.view()));
-                    if let Some(tracks) = $browser.take_play_all()
+                    if let Some((tracks, index)) = $browser.take_play_all()
                         && let Some($player) = $player.as_mut()
                     {
-                        match $player.replace_with_origin(tracks, 0, $browser.playback_origin()) {
+                        $mv.close(false);
+                        match $player.replace_with_origin(tracks, index, $browser.playback_origin()) {
                             Ok(ticket) => {
                                 launch(ticket, &$sender, &mut $resolution_task, &mut $prefetch)
                             }

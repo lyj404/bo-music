@@ -30,7 +30,6 @@ const MENU_TOGGLE: usize = 2;
 const MENU_PREVIOUS: usize = 3;
 const MENU_NEXT: usize = 4;
 const MENU_EXIT: usize = 5;
-const ICON_BYTES: &[u8] = include_bytes!("../../../assets/bo_music.ico");
 
 pub(super) struct WindowsTray {
     hwnd: HWND,
@@ -253,7 +252,7 @@ impl TrayIcon {
                 GetSystemMetrics(SM_CYSMICON).max(16),
             )
         };
-        if let Some(payload) = icon_payload(ICON_BYTES, width, height) {
+        if let Some(payload) = crate::ui::app_icon(width, height) {
             // `CreateIconFromResourceEx` reads a DWORD-aligned resource, which include_bytes does not guarantee.
             let mut aligned = vec![0u32; payload.len().div_ceil(4)];
             let handle = unsafe {
@@ -297,30 +296,6 @@ impl Drop for TrayIcon {
             unsafe { DestroyIcon(self.handle) };
         }
     }
-}
-
-fn icon_payload(bytes: &[u8], width: i32, height: i32) -> Option<&[u8]> {
-    if bytes.get(..4)? != [0, 0, 1, 0] {
-        return None;
-    }
-    let count = usize::from(u16::from_le_bytes(bytes.get(4..6)?.try_into().ok()?));
-    let entries_end = 6 + count * 16;
-    let entries = bytes.get(6..entries_end)?;
-    entries
-        .chunks_exact(16)
-        .filter_map(|entry| {
-            let dimension = |value: u8| if value == 0 { 256 } else { i32::from(value) };
-            let distance =
-                dimension(entry[0]).abs_diff(width) + dimension(entry[1]).abs_diff(height);
-            let length = u32::from_le_bytes(entry[8..12].try_into().ok()?) as usize;
-            let start = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
-            if length == 0 || start < entries_end {
-                return None;
-            }
-            Some((distance, bytes.get(start..start.checked_add(length)?)?))
-        })
-        .min_by_key(|(distance, _)| *distance)
-        .map(|(_, payload)| payload)
 }
 
 fn hwnd(window: &Window) -> Option<HWND> {

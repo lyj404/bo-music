@@ -724,6 +724,15 @@ fn service_opens_playlist_search_and_returns_to_results() {
 
 #[test]
 fn service_play_all_loads_remaining_playlist_pages_into_queue() {
+    assert_playlist_auto_advance(false);
+}
+
+#[test]
+fn service_playlist_row_autoplays_the_next_track_from_an_unloaded_page() {
+    assert_playlist_auto_advance(true);
+}
+
+fn assert_playlist_auto_advance(from_row: bool) {
     use crate::browse::BrowseContent;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -731,6 +740,9 @@ fn service_play_all_loads_remaining_playlist_pages_into_queue() {
     let stop = Arc::new(AtomicBool::new(false));
     let server_stop = Arc::clone(&stop);
     let server = std::thread::spawn(move || {
+        // One second of silence, long enough to observe Playing before mpv reaches EOF.
+        let mut wav = b"RIFF\xa4\x3e\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x80\x3e\0\0".to_vec();
+        wav.resize(16044, 0);
         while !server_stop.load(Ordering::Relaxed) {
             let (mut socket, _) = match listener.accept() {
                 Ok(value) => value,
@@ -752,25 +764,33 @@ fn service_play_all_loads_remaining_playlist_pages_into_queue() {
             let line = String::from_utf8_lossy(&request[..count]);
             let body = if line.starts_with("GET /api/search/playlist/list?") {
                 r#"{"code":200,"data":{"resultList":[{"id":11,"name":"歌单","source":4}]}}"#
+                    .as_bytes()
+                    .to_vec()
             } else if line.starts_with("GET /api/service/playlist/11/musicList?pn=1&") {
-                r#"{"code":200,"data":{"list":[{"id":123,"name":"第一首"}]}}"#
+                r#"{"code":200,"data":{"list":[{"id":123,"name":"第一首","duration":1,"audios":[{"level":"s","format":"mp3","bitrate":"128","size":"1Mb"}]},{"id":124,"name":"第二首","duration":1,"audios":[{"level":"s","format":"mp3","bitrate":"128","size":"1Mb"}]}]}}"#.as_bytes().to_vec()
             } else if line.starts_with("GET /api/service/playlist/11/musicList?pn=2&") {
-                r#"{"code":200,"data":{"list":[{"id":124,"name":"第二首"}]}}"#
+                r#"{"code":200,"data":{"list":[{"id":125,"name":"第三首","duration":1,"audios":[{"level":"s","format":"mp3","bitrate":"128","size":"1Mb"}]}]}}"#
+                    .as_bytes()
+                    .to_vec()
             } else if line.starts_with("GET /api/service/playlist/11/musicList?pn=3&") {
-                r#"{"code":200,"data":{"list":[]}}"#
+                br#"{"code":200,"data":{"list":[]}}"#.to_vec()
             } else if line.starts_with("GET /api/play/music/v2/checkRight?") {
-                r#"{"code":200,"data":{"status":7}}"#
+                br#"{"code":200,"data":{"status":4}}"#.to_vec()
+            } else if line.starts_with("GET /api/play/music/v2/audioUrl?") {
+                format!(r#"{{"code":200,"data":{{"audioUrl":"http://{address}/audio.wav","format":"mp3","bitrate":128}}}}"#).into_bytes()
+            } else if line.starts_with("GET /audio.wav") {
+                wav.clone()
             } else if line.starts_with("GET /mobi.s?") {
-                r#"{"code":200,"data":{"content":"WzAwOjAwLjAwXUJvd2Vu"}}"#
+                br#"{"code":200,"data":{"content":"WzAwOjAwLjAwXUJvd2Vu"}}"#.to_vec()
             } else {
                 panic!("unexpected request")
             };
             let _ = write!(
                 socket,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len(),
-                body
             );
+            let _ = socket.write_all(&body);
         }
     });
     let unique = SystemTime::now()
@@ -795,7 +815,8 @@ fn service_play_all_loads_remaining_playlist_pages_into_queue() {
         .commands
         .send(Command::SearchPlaylists("测试".into()))
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let start_index = usize::from(from_row);
+    let deadline = Instant::now() + Duration::from_secs(12);
     let mut phase = 0;
     while Instant::now() < deadline {
         match service.events.recv_timeout(Duration::from_millis(200)) {
@@ -808,19 +829,40 @@ fn service_play_all_loads_remaining_playlist_pages_into_queue() {
                     phase = 1;
                 }
                 (1, BrowseContent::Tracks(tracks)) if !tracks.is_empty() => {
-                    service.commands.send(Command::PlayAllPlaylist).unwrap();
+                    assert_eq!(tracks.len(), 2);
+                    let command = if from_row {
+                        Command::PlayBrowse(start_index, tracks[start_index].id, view.generation)
+                    } else {
+                        Command::PlayAllPlaylist
+                    };
+                    service.commands.send(command).unwrap();
                     phase = 2;
                 }
                 _ => {}
             },
-            Ok(Event::Player(view)) if phase == 2 && view.queue.len() == 2 => {
+            Ok(Event::Player(view)) if phase >= 2 && view.state == PlaybackState::Playing => {
+                assert_eq!(view.queue, ["第一首 · ", "第二首 · ", "第三首 · "]);
+                if phase == 3 && view.selected == Some(start_index) {
+                    continue;
+                }
+                let expected_index = start_index + usize::from(phase == 3);
+                assert_eq!(view.selected, Some(expected_index));
+                assert_eq!(view.track_id, Some(123 + expected_index as i64));
+                if phase == 3 {
+                    phase = 4;
+                    break;
+                }
                 phase = 3;
-                break;
+            }
+            Ok(Event::Status(message))
+                if message.contains("失败") || message.contains("无可用音质") =>
+            {
+                panic!("{message}");
             }
             _ => {}
         }
     }
-    assert_eq!(phase, 3);
+    assert_eq!(phase, 4);
     drop(service);
     stop.store(true, Ordering::Relaxed);
     server.join().unwrap();

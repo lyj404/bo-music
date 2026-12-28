@@ -202,12 +202,14 @@ impl MiniPlayer {
                 ),
             )
             .child(
-                crate::ui::icon_button_on_dark(
+                crate::ui::primary_icon_button(
                     "mini-play",
                     if playing { "pause" } else { "play" },
                     if playing { "暂停" } else { "播放" },
+                    true,
+                    cx,
                 )
-                .bg(rgb(crate::appearance::ACCENT))
+                .size(px(34.))
                 .on_click(cx.listener(|this, _, _, cx| this.send(Command::Toggle, cx))),
             )
             .child(

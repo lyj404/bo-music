@@ -683,11 +683,12 @@ dependencies = [
 
 [[package]]
 name = "bo-music"
-version = "0.0.9"
+version = "0.1.0"
 dependencies = [
  "bo_music-app",
  "bo_music-domain",
  "bo_music-playback",
+ "embed-resource",
  "gpui",
  "image",
  "qrcode",

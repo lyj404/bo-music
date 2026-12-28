@@ -759,13 +759,34 @@ fn searches_resolves_plays_and_saves_queue_with_local_services() {
         history_found,
         "played track was not recorded in recent history"
     );
+    service
+        .commands
+        .send(Command::SetSliderVolume(1, 24))
+        .unwrap();
+    service
+        .commands
+        .send(Command::SetSliderVolume(2, 67))
+        .unwrap();
+    let volume_deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        assert!(
+            Instant::now() < volume_deadline,
+            "slider volume did not update"
+        );
+        if let Ok(Event::Player(view)) = service.events.recv_timeout(Duration::from_millis(200))
+            && view.slider_volume_request_id == 2
+        {
+            assert_eq!(view.volume, 67);
+            break;
+        }
+    }
     drop(service);
     stop.store(true, Ordering::Relaxed);
     server.join().unwrap();
     let queue = QueueStore::new(paths).load("anonymous").unwrap();
     assert_eq!(queue.tracks[0].id, 123);
     let settings = SettingsStore::open(root.join("config.json")).unwrap();
-    assert_eq!(settings.volume().unwrap(), 90.0);
+    assert_eq!(settings.volume().unwrap(), 67.0);
     assert_eq!(settings.playback().unwrap().mode, PlayMode::Sequential);
     std::fs::remove_dir_all(root).unwrap();
 }

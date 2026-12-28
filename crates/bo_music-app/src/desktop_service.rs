@@ -367,6 +367,7 @@ fn launch_qr(
 fn player_view(
     player: &PlaybackCoordinator<MpvPlayer>,
     volume: f64,
+    slider_volume_request_id: u64,
     audio_effects: &AudioEffects,
 ) -> PlayerView {
     let state = player.snapshot();
@@ -397,6 +398,7 @@ fn player_view(
         selected: player.queue().current_index(),
         mode: player.queue().mode(),
         volume: volume.round() as u8,
+        slider_volume_request_id,
         audio_effects: audio_effects.clone(),
         audio_filter_failed: state.audio_filter_failed,
         preferred_quality: player.preferred_quality(),

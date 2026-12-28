@@ -28,7 +28,9 @@ impl MusicApp {
         let stamp = self.lyric_seek_stamp();
         let entity = cx.weak_entity();
         let volume_entity = cx.weak_entity();
-        let volume = player.map_or(100, |p| p.volume);
+        let volume = self
+            .pending_volume
+            .unwrap_or_else(|| player.map_or(100, |p| p.volume));
         let track = player.and_then(|p| p.track_id).filter(|id| *id > 0);
         let like = track.is_some()
             && self.like.track_id == track
@@ -147,26 +149,20 @@ impl MusicApp {
                         )),
                     )
                     .child(
-                        div()
-                            .id("toggle")
-                            .size(px(40.))
-                            .rounded_full()
-                            .bg(rgb(0x4d66e5))
-                            .hover(|button| button.bg(rgb(0x3854d5)))
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(ui::icon(
-                                if playing { "pause" } else { "play" },
-                                gpui::rgb(0xffffff),
-                            ))
-                            .on_click(cx.listener(|this, _, window, _| {
-                                if !this.lyric_page.open {
-                                    window.focus(&this.playback_focus);
-                                }
-                                let _ = this.service.commands.send(Command::Toggle);
-                            })),
+                        ui::primary_icon_button(
+                            "toggle",
+                            if playing { "pause" } else { "play" },
+                            if playing { "暂停" } else { "播放" },
+                            true,
+                            cx,
+                        )
+                        .size(px(44.))
+                        .on_click(cx.listener(|this, _, window, _| {
+                            if !this.lyric_page.open {
+                                window.focus(&this.playback_focus);
+                            }
+                            let _ = this.service.commands.send(Command::Toggle);
+                        })),
                     )
                     .child(ui::icon_button("next", "next", cx).on_click(cx.listener(
                         |this, _, window, _| {
@@ -238,11 +234,25 @@ impl MusicApp {
                                 true,
                                 rgb,
                                 move |fraction, cx| {
-                                    let _ = volume_entity.update(cx, |this, _| {
-                                        let _ = this
+                                    let _ = volume_entity.update(cx, |this, cx| {
+                                        let Some(player) = this.player.as_ref() else {
+                                            return;
+                                        };
+                                        let next = (fraction * 100.).round() as u8;
+                                        if this.pending_volume.unwrap_or(player.volume) == next {
+                                            return;
+                                        }
+                                        let request_id = this.volume_request_id.wrapping_add(1);
+                                        if this
                                             .service
                                             .commands
-                                            .send(Command::SetVolume((fraction * 100.).round()));
+                                            .send(Command::SetSliderVolume(request_id, next))
+                                            .is_ok()
+                                        {
+                                            this.volume_request_id = request_id;
+                                            this.pending_volume = Some(next);
+                                            cx.notify();
+                                        }
                                     });
                                 },
                             )),

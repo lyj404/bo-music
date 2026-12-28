@@ -24,6 +24,7 @@ struct SpectrumView {
     output: OutputSpectrum,
     playing: bool,
     retry: Option<Task<()>>,
+    levels: Option<[f32; BAND_COUNT]>,
 }
 
 impl SpectrumView {
@@ -35,6 +36,7 @@ impl SpectrumView {
         if !playing {
             self.output.stop();
             self.retry = None;
+            self.levels = None;
         }
         cx.notify();
     }
@@ -69,18 +71,26 @@ impl Render for SpectrumView {
         } else {
             [0.0; BAND_COUNT]
         };
+        let smoothed = self.levels.get_or_insert([0.; BAND_COUNT]);
+        for (level, next) in smoothed.iter_mut().zip(levels) {
+            let next = next.clamp(0., 1.);
+            *level += (next - *level) * if next > *level { 0.32 } else { 0.16 };
+        }
+        let accent = crate::appearance::palette(cx).accent;
         div()
             .flex()
             .items_end()
-            .gap(px(2.))
+            .gap(px(3.))
             .mx_6()
             .h(px(42.))
-            .children(levels.map(|level| {
+            .children(smoothed.map(|level| {
+                let mut color = accent;
+                color.a = 0.28 + 0.68 * level;
                 div()
                     .flex_1()
-                    .h(px(2. + 40. * level))
-                    .rounded_sm()
-                    .bg(crate::appearance::paint(cx)(0x415de5))
+                    .h(px(3. + 37. * level))
+                    .rounded_full()
+                    .bg(color)
             }))
     }
 }

@@ -15,12 +15,15 @@ impl MusicApp {
                 view.square.is_none()
             }
         }) {
-            let mut selected =
-                if self.batch_generation == Some(BatchSource::Browse(view.generation)) {
-                    self.batch_selection.iter().copied().collect::<Vec<_>>()
-                } else {
-                    Vec::new()
-                };
+            let source = BatchSource::Browse(view.generation);
+            let selecting = self.batch_generation == Some(source);
+            let can_select = !view.loading
+                && matches!(&view.content, BrowseContent::Tracks(tracks) if tracks.iter().any(|track| track.id > 0));
+            let mut selected = if selecting {
+                self.batch_selection.iter().copied().collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
             selected.sort_unstable();
             let browse_rows = self.render_browse_rows(view, &selected, queue_stamp, compact, cx);
             let is_detail = view.is_detail;
@@ -277,6 +280,16 @@ impl MusicApp {
                                     can_play_all,
                                     cx,
                                 )
+                                .w_auto()
+                                .gap_2()
+                                .px_4()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(if view.loading {
+                                    "正在加载…"
+                                } else {
+                                    "播放全部"
+                                })
                                 .when(can_play_all, |button| {
                                     button.cursor_pointer().on_click(cx.listener(
                                         |this, _, _, _| {
@@ -288,10 +301,26 @@ impl MusicApp {
                                     ))
                                 }),
                             )
+                            .when(can_select && !selecting, |row| {
+                                row.child(
+                                    ui::batch_action(
+                                        "playlist-batch-enter",
+                                        "list",
+                                        "批量选择",
+                                        cx,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.set_batch_mode(Some(source));
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                            })
                         }),
                 )
                 .when(
-                    matches!(&view.content, BrowseContent::Tracks(_)) && !view.loading,
+                    selecting && matches!(&view.content, BrowseContent::Tracks(_)),
                     |body| {
                         let generation = view.generation;
                         let all = match &view.content {
@@ -305,57 +334,45 @@ impl MusicApp {
                             _ => HashSet::new(),
                         };
                         let count = selected.len();
+                        let total = all.len();
                         let add_selection = selected.clone();
                         let like_selection = selected.clone();
                         let remove_selection = selected.clone();
                         let editable = view.editable_playlist;
                         let confirm = self.batch_remove_confirm;
                         body.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_3()
-                                .pb_3()
-                                .text_sm()
-                                .child(format!("已选 {count} 首"))
+                            ui::batch_toolbar(cx)
                                 .child(
-                                    div()
-                                        .id("batch-select-all")
-                                        .cursor_pointer()
-                                        .text_color(rgb(0x415de5))
-                                        .child("全选已加载")
+                                    ui::batch_select_all("batch-select-all", count, total, cx)
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.batch_selection = all.clone();
-                                            this.batch_generation =
-                                                Some(BatchSource::Browse(generation));
+                                            if total == 0 || this.batch_generation != Some(source) {
+                                                return;
+                                            }
+                                            if count == total {
+                                                this.batch_selection.clear();
+                                            } else {
+                                                this.batch_selection = all.clone();
+                                            }
                                             this.batch_remove_confirm = false;
                                             cx.notify();
                                         })),
                                 )
                                 .when(count > 0, |bar| {
-                                    bar.child(
-                                        div()
-                                            .id("batch-clear")
-                                            .cursor_pointer()
-                                            .text_color(rgb(0x415de5))
-                                            .child("清空选择")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.batch_selection.clear();
-                                                this.batch_generation = None;
-                                                this.batch_remove_confirm = false;
-                                                cx.notify();
-                                            })),
-                                    )
+                                    bar.child(div().px_1().child(format!("已选 {count} 首")))
+                                        .child(
+                                            ui::batch_action("batch-clear", "close", "清空", cx)
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.batch_selection.clear();
+                                                    this.batch_remove_confirm = false;
+                                                    cx.notify();
+                                                })),
+                                        )
                                 })
                                 .when(
                                     count > 0 && !self.playlist_editor.busy && !self.auth.busy,
                                     |bar| {
                                         bar.child(
-                                            div()
-                                                .id("batch-add")
-                                                .cursor_pointer()
-                                                .text_color(rgb(0x415de5))
-                                                .child("批量加入歌单")
+                                            ui::batch_action("batch-add", "add", "加入歌单", cx)
                                                 .on_click(cx.listener(move |this, _, _, _| {
                                                     let _ = this.service.commands.send(
                                                         Command::OpenBatchPicker(
@@ -371,11 +388,7 @@ impl MusicApp {
                                     count > 0 && !self.playlist_editor.busy && !self.auth.busy,
                                     |bar| {
                                         bar.child(
-                                            div()
-                                                .id("batch-like")
-                                                .cursor_pointer()
-                                                .text_color(rgb(0x415de5))
-                                                .child("批量喜欢")
+                                            ui::batch_action("batch-like", "heart", "喜欢", cx)
                                                 .on_click(cx.listener(move |this, _, _, _| {
                                                     let _ = this.service.commands.send(
                                                         Command::LikeSelected(
@@ -396,16 +409,18 @@ impl MusicApp {
                                         let playlist_id =
                                             editable.expect("editable playlist checked");
                                         bar.child(
-                                            div()
-                                                .id("batch-remove")
-                                                .cursor_pointer()
-                                                .text_color(rgb(0xc23b46))
-                                                .child(if confirm {
+                                            ui::batch_action(
+                                                "batch-remove",
+                                                "delete",
+                                                if confirm {
                                                     "确认移除所选"
                                                 } else {
-                                                    "批量移除"
-                                                })
-                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    "移除"
+                                                },
+                                                cx,
+                                            )
+                                            .on_click(
+                                                cx.listener(move |this, _, _, cx| {
                                                     if this.batch_remove_confirm {
                                                         let _ = this.service.commands.send(
                                                             Command::RemoveSelectedTracks(
@@ -419,9 +434,24 @@ impl MusicApp {
                                                         this.batch_remove_confirm = true;
                                                     }
                                                     cx.notify();
-                                                })),
+                                                }),
+                                            ),
                                         )
                                     },
+                                )
+                                .child(
+                                    ui::batch_action(
+                                        "playlist-batch-exit",
+                                        "close",
+                                        "退出选择",
+                                        cx,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.set_batch_mode(None);
+                                            cx.notify();
+                                        },
+                                    )),
                                 ),
                         )
                     },
