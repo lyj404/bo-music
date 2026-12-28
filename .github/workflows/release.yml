@@ -159,35 +159,3 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" --verify-tag --title "bo-music $RELEASE_VERSION" --generate-notes --notes-file target/dist/release-notes.md "${flags[@]}" \
             "${assets[@]}"
-
-  publish-aur:
-    needs: [prepare, release]
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check AUR configuration
-        id: configured
-        env:
-          AUR_USERNAME: ${{ secrets.AUR_USERNAME }}
-          AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
-          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-        run: |
-          if [ -n "$AUR_USERNAME" ] && [ -n "$AUR_EMAIL" ] && [ -n "$AUR_SSH_PRIVATE_KEY" ]; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            echo '::notice::AUR upload skipped. Configure AUR_USERNAME, AUR_EMAIL and AUR_SSH_PRIVATE_KEY to enable it. The AUR source archive is available in the GitHub Release.'
-          fi
-      - uses: actions/checkout@v4
-        if: steps.configured.outputs.ready == 'true'
-      - uses: actions/download-artifact@v4
-        if: steps.configured.outputs.ready == 'true'
-        with:
-          name: linux-x64
-          path: target/dist
-      - name: Publish bo-music to AUR
-        if: steps.configured.outputs.ready == 'true'
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          AUR_USERNAME: ${{ secrets.AUR_USERNAME }}
-          AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
-          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-        run: bash tools/publish-aur.sh "target/dist/bo-music_${RELEASE_VERSION}_aur.tar.gz" "$RELEASE_VERSION"
